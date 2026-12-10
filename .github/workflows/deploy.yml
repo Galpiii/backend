@@ -49,4 +49,4 @@ jobs:
 
       - name: Blue/green deploy
         shell: powershell
-        run: ./scripts/deploy.sh
+        run: '& "C:\Program Files\Git\bin\bash.exe" ./scripts/deploy.sh'
