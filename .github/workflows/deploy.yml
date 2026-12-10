@@ -37,26 +37,19 @@ jobs:
         run: ./gradlew test --no-daemon
 
   deploy:
-    name: Deploy to EC2
+    name: Deploy to desktop (blue/green)
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 배포 PC(Windows 데스크탑)에 설치한 self-hosted runner에서 돈다. PC가 꺼져 있으면 이 job은
+    # 켜질 때까지 대기열에 남아 있다가(최대 24시간) runner가 다시 연결되면 실행된다.
+    # DEPLOY_HOME(.env와 배포 상태를 두는 폴더)은 runner 폴더의 .env에 지정한다.
+    runs-on: [self-hosted, galpi-desktop]
+    timeout-minutes: 20
 
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          command_timeout: 10m
-          script: |
-            set -eu
+      - name: Checkout source
+        uses: actions/checkout@v7
 
-            cd "$HOME/app"
-            git pull --ff-only origin main
-
-            cd "$HOME/deploy"
-            docker compose build
-            docker compose up -d --remove-orphans --wait --wait-timeout 180
+      - name: Blue/green deploy
+        shell: bash
+        run: ./deploy/deploy.sh "${GITHUB_SHA::7}"
