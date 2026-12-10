@@ -48,5 +48,5 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Blue/green deploy
-        shell: bash
+        shell: powershell
         run: ./scripts/deploy.sh
