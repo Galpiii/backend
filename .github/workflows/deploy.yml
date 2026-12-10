@@ -37,26 +37,16 @@ jobs:
         run: ./gradlew test --no-daemon
 
   deploy:
-    name: Deploy to EC2
+    name: Deploy
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 20
 
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          command_timeout: 10m
-          script: |
-            set -eu
+      - name: Checkout source
+        uses: actions/checkout@v7
 
-            cd "$HOME/app"
-            git pull --ff-only origin main
-
-            cd "$HOME/deploy"
-            docker compose build
-            docker compose up -d --remove-orphans --wait --wait-timeout 180
+      - name: Blue/green deploy
+        shell: powershell
+        run: '& "C:\Program Files\Git\bin\bash.exe" ./scripts/deploy.sh'
