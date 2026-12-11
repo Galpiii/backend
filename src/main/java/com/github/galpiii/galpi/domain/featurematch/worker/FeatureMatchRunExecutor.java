@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Component;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 @Component
 @Slf4j
@@ -23,6 +24,7 @@ public class FeatureMatchRunExecutor {
     private final FeatureMatchWriter writer;
     private final FeatureMatchingAiService ai;
 
+    @MeasureTime("기능대조: PR 1건 대조 전체")
     public void execute(long targetId, String token) {
         String stage = "PREPARE";
         try {

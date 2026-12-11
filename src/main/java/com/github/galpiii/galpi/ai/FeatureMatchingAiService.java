@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 /**
  * PR 한 건을 대조한다. 재시도는 DB 큐만 관리하여 SDK 호출 횟수가 곱해지지 않게 한다.
@@ -50,6 +51,7 @@ public class FeatureMatchingAiService {
                 FeatureMatchingAiException::new);
     }
 
+    @MeasureTime("기능대조: OpenAI 호출")
     public FeatureMatchingResult match(String input) {
         ResponseCreateParams params = ResponseCreateParams.builder()
                 .model(properties.model())

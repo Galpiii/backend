@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 /** AI 네트워크 호출 전후에 짧은 트랜잭션을 분리하고 선점·권한·동의를 재검증한다. */
 @Slf4j
@@ -84,6 +85,7 @@ public class FeatureMatchWriter {
     }
 
     @Transactional
+    @MeasureTime("기능대조: 입력 준비(DB 조회)")
     public Prepared prepare(long id, String token) {
         Context context = context(id, token);
         if (context == null) {
@@ -103,6 +105,7 @@ public class FeatureMatchWriter {
     }
 
     @Transactional
+    @MeasureTime("기능대조: 결과 저장(DB)")
     public void complete(long id, String token, FeatureMatchingResult result) {
         Context context = context(id, token);
         if (context == null) {
