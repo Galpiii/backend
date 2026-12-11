@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 /**
  * LLM 추출 결과를 그대로 저장할 수 있는 형태로 다듬는다.
@@ -57,6 +58,7 @@ public class FeatureExtractionResultNormalizer {
             .map(Enum::name)
             .collect(Collectors.toUnmodifiableSet());
 
+    @MeasureTime("기능명세서 추출: 결과 정리")
     public FeatureSpecExtractionResult normalize(Long specDocumentId, FeatureSpecExtractionResult raw) {
         List<Section> sections = normalizeSections(specDocumentId, nullToEmpty(raw.sections()));
         Set<String> sectionTitles = sections.stream().map(Section::title).collect(Collectors.toSet());

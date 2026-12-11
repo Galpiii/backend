@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import java.io.File;
 import java.time.Instant;
 import java.util.List;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 @Slf4j
 @Service
@@ -58,6 +59,7 @@ public class FeatureSpecAiService {
                 (kind, message, cause) -> new FeatureSpecAiException(message, cause));
     }
 
+    @MeasureTime("기능명세서 추출: OpenAI 호출")
     public FeatureSpecExtractionResult analyze(File pdf) {
         Instant deadline = Instant.now().plus(properties.extraction().budget());
         String fileId = uploadPdf(pdf, deadline);

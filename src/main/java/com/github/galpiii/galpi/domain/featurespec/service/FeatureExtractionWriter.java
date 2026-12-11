@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 
 @Component
 @RequiredArgsConstructor
@@ -75,6 +76,7 @@ class FeatureExtractionWriter {
     }
 
     @Transactional
+    @MeasureTime("기능명세서 추출: DB 저장")
     public void saveResult(Long specDocumentId, FeatureSpecExtractionResult result) {
         SpecDocument specDocument = specDocument(specDocumentId);
 
