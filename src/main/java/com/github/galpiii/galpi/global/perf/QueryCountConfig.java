@@ -24,11 +24,9 @@ public class QueryCountConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        // 측정 대상 경로는 부분별로 하나씩 추가한다.
+        // 측정을 켰을 때는 모든 API 요청을 측정한다. 문서·에러 경로는 제외한다.
         registry.addInterceptor(new QueryCountInterceptor())
-                .addPathPatterns(
-                        "/projects/*/feature-specs", "/feature-specs/*/status",
-                        "/feature-specs/*/features", "/feature-specs/*/review-summary",
-                        "/feature-specs/*/features/**");
+                .addPathPatterns("/**")
+                .excludePathPatterns("/error", "/swagger-ui/**", "/v3/api-docs/**");
     }
 }
