@@ -26,6 +26,8 @@ public class QueryCountConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         // 측정 대상 경로는 부분별로 하나씩 추가한다.
         registry.addInterceptor(new QueryCountInterceptor())
-                .addPathPatterns("/projects/*/feature-specs", "/feature-specs/*/status");
+                .addPathPatterns(
+                        "/projects/*/feature-specs", "/feature-specs/*/status",
+                        "/feature-specs/*/features", "/feature-specs/*/review-summary");
     }
 }
