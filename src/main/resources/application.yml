@@ -206,6 +206,12 @@ galpi:
       max-attempts: ${ANALYSIS_WORKER_MAX_ATTEMPTS:3}
       rate-limit-threshold: ${ANALYSIS_WORKER_RATE_LIMIT_THRESHOLD:1000}
 
+decorator:
+  datasource:
+    enabled: ${DATASOURCE_PROXY_ENABLED:false}
+    datasource-proxy:
+      count-query: true
+
 springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}
