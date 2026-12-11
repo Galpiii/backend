@@ -28,6 +28,7 @@ public class QueryCountConfig implements WebMvcConfigurer {
         registry.addInterceptor(new QueryCountInterceptor())
                 .addPathPatterns(
                         "/projects/*/feature-specs", "/feature-specs/*/status",
-                        "/feature-specs/*/features", "/feature-specs/*/review-summary");
+                        "/feature-specs/*/features", "/feature-specs/*/review-summary",
+                        "/feature-specs/*/features/**");
     }
 }
