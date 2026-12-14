@@ -108,4 +108,8 @@ public interface FeatureRepository extends JpaRepository<Feature, Long> {
             """)
     List<Long> findIdsByReviewStatus(@Param("specDocumentId") Long specDocumentId,
                                      @Param("unreviewed") FeatureReviewStatus unreviewed);
+
+    /** 주어진 id 중 실제로 있는 기능의 id. 존재 확인을 한 건씩 하지 않고 한 번에 한다. */
+    @Query("select feature.id from Feature feature where feature.id in :ids")
+    List<Long> findExistingIds(@Param("ids") Collection<Long> ids);
 }
