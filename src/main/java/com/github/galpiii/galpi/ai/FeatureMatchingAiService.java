@@ -3,6 +3,7 @@ package com.github.galpiii.galpi.ai;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.galpiii.galpi.ai.config.OpenAiConfig;
 import com.github.galpiii.galpi.ai.config.OpenAiProperties;
 import com.github.galpiii.galpi.ai.dto.FeatureMatchingResult;
 import com.github.galpiii.galpi.ai.exception.FeatureMatchingAiException;
@@ -58,6 +59,7 @@ public class FeatureMatchingAiService {
                 .instructions(prompt.instructions())
                 .input(input)
                 .store(false)
+                .reasoning(OpenAiConfig.REASONING)
                 .maxOutputTokens(properties.maxOutputTokens())
                 .text(ResponseTextConfig.builder().format(prompt.schemaConfig()).build())
                 .build();

@@ -3,6 +3,7 @@ package com.github.galpiii.galpi.ai;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.galpiii.galpi.ai.config.OpenAiConfig;
 import com.github.galpiii.galpi.ai.config.OpenAiProperties;
 import com.github.galpiii.galpi.ai.dto.FeatureSpecExtractionResult;
 import com.github.galpiii.galpi.ai.exception.FeatureSpecAiException;
@@ -140,6 +141,7 @@ public class FeatureSpecAiService {
                 .instructions(prompt.instructions())
                 .maxOutputTokens(properties.extraction().maxOutputTokens())
                 .store(false)
+                .reasoning(OpenAiConfig.REASONING)
                 .text(ResponseTextConfig.builder()
                         .format(prompt.schemaConfig())
                         .build())
