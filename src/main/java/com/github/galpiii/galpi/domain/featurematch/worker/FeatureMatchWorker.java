@@ -3,6 +3,7 @@ package com.github.galpiii.galpi.domain.featurematch.worker;
 import com.github.galpiii.galpi.domain.featurematch.config.FeatureMatchProperties;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.util.Optional;
@@ -32,10 +34,16 @@ public class FeatureMatchWorker {
     private final String instanceId = instanceId();
     private boolean stopping;
 
+    @Autowired
     public FeatureMatchWorker(FeatureMatchReconciler reconciler, FeatureMatchClaimer claimer,
                               FeatureMatchRunExecutor matchExecutor, FeatureMatchProperties properties,
-                              @Qualifier("featureMatchExecutor") Executor executor,
-                              @Qualifier("featureMatchHeartbeatExecutor") ScheduledExecutorService heartbeatExecutor) {
+                              @Qualifier("featureMatchExecutor") Executor executor) {
+        this(reconciler, claimer, matchExecutor, properties, executor, newHeartbeatExecutor());
+    }
+
+    FeatureMatchWorker(FeatureMatchReconciler reconciler, FeatureMatchClaimer claimer,
+                       FeatureMatchRunExecutor matchExecutor, FeatureMatchProperties properties,
+                       Executor executor, ScheduledExecutorService heartbeatExecutor) {
         this.reconciler = reconciler;
         this.claimer = claimer;
         this.matchExecutor = matchExecutor;
@@ -68,6 +76,21 @@ public class FeatureMatchWorker {
         } catch (RuntimeException exception) {
             log.error("[기능대조] 작업 선점 실패 type={}", exception.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * heartbeat 전용 실행기. 빈으로 등록하면 Spring Boot가 기본 스케줄러를 만들지 않아
+     * 모든 @Scheduled 작업이 이 스레드 하나에서 실행되므로, 워커가 직접 만들고 닫는다.
+     */
+    private static ScheduledExecutorService newHeartbeatExecutor() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
+            Thread thread = new Thread(task, "feature-match-heartbeat");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        return executor;
     }
 
     private static String instanceId() {
@@ -137,6 +160,7 @@ public class FeatureMatchWorker {
     public synchronized void stop() {
         stopping = true;
         inFlight.values().forEach(heartbeat -> heartbeat.cancel(false));
+        heartbeatExecutor.shutdownNow();
         // 진행 중인 작업을 즉시 PENDING으로 되돌리지 않는다. 종료 후 lease로 회수한다.
     }
 }
