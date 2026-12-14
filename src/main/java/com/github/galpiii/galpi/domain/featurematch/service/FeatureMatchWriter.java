@@ -45,10 +45,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.github.galpiii.galpi.global.perf.MeasureTime;
 
@@ -117,19 +120,23 @@ public class FeatureMatchWriter {
                 : validator.validate(result, input);
         List<MatchRow> existing = queryRepository.matches(context.run().specDocumentId());
         matchRepository.deleteAiByProjectAndPullRequestIds(context.run().projectId(), List.of(context.pr().id()));
+        Set<Long> existingFeatureIds = existingIds(result.matches().stream()
+                .map(FeatureMatchingResult.Match::featureId).toList(), featureRepository::findExistingIds);
+        Set<Long> existingRequirementIds = existingIds(result.matches().stream()
+                .flatMap(match -> match.requirementIds().stream()).toList(), requirementRepository::findExistingIds);
         for (FeatureMatchingResult.Match match : result.matches()) {
             if (existing.stream().anyMatch(m -> m.source() == FeatureMatchSource.USER
                     && m.featureId() == match.featureId() && m.pullRequestId() == context.pr().id())) {
                 continue;
             }
-            if (!featureRepository.existsById(match.featureId())) {
+            if (!existingFeatureIds.contains(match.featureId())) {
                 continue;
             }
             FeaturePrMatch saved = matchRepository.save(FeaturePrMatch.currentAi(
                     featureRepository.getReferenceById(match.featureId()),
                     pullRequestRepository.getReferenceById(context.pr().id()), assembler.safe(match.reason(), null)));
             requirementMatchRepository.saveAll(match.requirementIds().stream()
-                    .filter(requirementRepository::existsById)
+                    .filter(existingRequirementIds::contains)
                     .map(requirementId -> FeaturePrMatchRequirement.of(saved,
                             requirementRepository.getReferenceById(requirementId)))
                     .toList());
@@ -298,6 +305,11 @@ public class FeatureMatchWriter {
                             entry.getKey(), entry.getValue())).toList());
         }
         runRepository.deleteAll(runRepository.findAllByProjectIdAndIdNot(run.getProject().getId(), run.getId()));
+    }
+
+    /** id마다 existsById를 부르지 않고, 있는 id만 한 번에 조회해 둔다. */
+    private static Set<Long> existingIds(List<Long> ids, Function<Collection<Long>, List<Long>> finder) {
+        return ids.isEmpty() ? Set.of() : new HashSet<>(finder.apply(ids));
     }
 
     private void finishTarget(long id, String token, FeatureMatchTargetStatus status,
