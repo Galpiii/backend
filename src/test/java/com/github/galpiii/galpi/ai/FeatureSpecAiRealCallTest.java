@@ -62,14 +62,14 @@ class FeatureSpecAiRealCallTest {
                 Integer.parseInt(envOrDefault("OPENAI_MAX_ATTEMPTS", "3")),
                 Duration.ofSeconds(1),
                 new OpenAiProperties.ModelSettings(
-                        envOrDefault("OPENAI_MODEL", "gpt-5"),
+                        envOrDefault("OPENAI_MODEL", "gpt-5.4"),
                         Long.parseLong(envOrDefault("OPENAI_MAX_OUTPUT_TOKENS", "64000")),
                         Duration.parse(envOrDefault("OPENAI_ANALYSIS_BUDGET", "PT15M"))),
                 new OpenAiProperties.ModelSettings(
-                        envOrDefault("OPENAI_SUMMARY_MODEL", "gpt-5-mini"),
+                        envOrDefault("OPENAI_SUMMARY_MODEL", "gpt-5.4-mini"),
                         Long.parseLong(envOrDefault("OPENAI_SUMMARY_MAX_OUTPUT_TOKENS", "2000")),
                         Duration.parse(envOrDefault("OPENAI_SUMMARY_BUDGET", "PT3M"))),
-                new OpenAiProperties.ModelSettings("gpt-5-mini", 12000, Duration.ofMinutes(3)));
+                new OpenAiProperties.ModelSettings("gpt-5.4-mini", 12000, Duration.ofMinutes(3)));
 
         OpenAIClient client = OpenAIOkHttpClient.builder()
                 .apiKey(properties.apiKey())

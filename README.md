@@ -69,7 +69,7 @@ App 설정은 `Settings → Developer settings → GitHub Apps → {App}`에서 
 | `PROJECT_DEFAULT_PAGE_SIZE` / `PROJECT_MAX_PAGE_SIZE` | 프로젝트 목록 페이지 크기의 기본값과 상한. 기본 20 / 100 |
 | `PR_DEFAULT_PAGE_SIZE` / `PR_MAX_PAGE_SIZE` | PR 목록 페이지 크기의 기본값과 상한. 기본 20 / 100 |
 | `PR_MAX_DETAIL_FILES` / `PR_MAX_DETAIL_COMMITS` | PR 상세에 실을 변경 파일·커밋 수. 기본 200 / 200. 넘으면 각각의 `*Truncated` 값으로 알린다 |
-| `OPENAI_SUMMARY_MODEL` | PR 요약 모델. 기본 `gpt-5-mini`. 명세서 추출(`OPENAI_MODEL`)과 나눈 이유는 요약이 저장소당 수백 건이라 모델 선택이 곧 비용이기 때문이다 |
+| `OPENAI_SUMMARY_MODEL` | PR 요약 모델. 기본 `gpt-5.4-mini`. 명세서 추출(`OPENAI_MODEL`)과 나눈 이유는 요약이 저장소당 수백 건이라 모델 선택이 곧 비용이기 때문이다 |
 | `OPENAI_SUMMARY_MAX_OUTPUT_TOKENS` | PR 요약의 출력 상한. 기본 2000. gpt-5 계열은 reasoning 토큰이 출력에 함께 과금된다 |
 | `OPENAI_SUMMARY_BUDGET` | 요약 한 건의 예산. 기본 3분. OpenAI 호출 타임아웃으로 그대로 걸리므로 요약 한 건의 실제 상한이다. `PR_SUMMARY_LEASE`보다 짧게 둔다 |
 | `PR_SUMMARY_WORKER_ENABLED` | PR 요약 워커를 띄울지. 기본 true. API만 서비스하는 인스턴스에서 false |

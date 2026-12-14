@@ -3,6 +3,7 @@ package com.github.galpiii.galpi.ai;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.galpiii.galpi.ai.config.OpenAiConfig;
 import com.github.galpiii.galpi.ai.config.OpenAiProperties;
 import com.github.galpiii.galpi.ai.dto.PullRequestSummaryResult;
 import com.github.galpiii.galpi.ai.exception.PullRequestSummaryAiException;
@@ -124,6 +125,7 @@ public class PullRequestSummaryAiService {
                 // 수백 건 값을 태운다. gpt-5 계열은 reasoning 토큰이 출력에 과금된다.
                 .maxOutputTokens(properties.summary().maxOutputTokens())
                 .store(false)
+                .reasoning(OpenAiConfig.REASONING)
                 .text(ResponseTextConfig.builder()
                         .format(prompt.schemaConfig())
                         .build())
