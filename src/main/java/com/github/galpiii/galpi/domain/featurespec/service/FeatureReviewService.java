@@ -320,10 +320,11 @@ public class FeatureReviewService {
             throw new BadRequestException(ErrorCode.FEATURE_REQUIREMENT_NOT_OWNED);
         }
 
-        List<FeatureRequirement> removed = owned.values().stream()
-                .filter(requirement -> !keptIds.contains(requirement.getId()))
+        // 벌크 연산
+        List<Long> removedIds = owned.keySet().stream()
+                .filter(id -> !keptIds.contains(id))
                 .toList();
-        featureRequirementRepository.deleteAll(removed);
+        featureRequirementRepository.deleteAllByIdInBatch(removedIds);
 
         for (int order = 0; order < requested.size(); order++) {
             FeatureUpdateRequest.Requirement requirement = requested.get(order);
