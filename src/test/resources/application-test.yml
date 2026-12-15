@@ -18,7 +18,7 @@ spring:
     properties:
       hibernate:
         default_batch_fetch_size: 100
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        dialect: com.github.galpiii.galpi.global.persistence.GalpiPostgreSQLDialect
         boot:
           allow_jdbc_metadata_access: false
 

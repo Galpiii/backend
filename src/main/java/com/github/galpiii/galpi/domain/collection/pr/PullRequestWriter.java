@@ -94,12 +94,15 @@ public class PullRequestWriter {
     /**
      * 유니크 충돌은 정상 경로다. 같은 프로젝트를 다시 분석하거나 같은 작성자의 PR이 연달아 오면
      * 조회와 삽입 사이에 다른 트랜잭션이 먼저 넣을 수 있다. 그때는 넣은 쪽 행을 쓴다.
+     *
+     * <p>{@code saveAndFlush}로 바로 내보낸다. id를 시퀀스로 미리 받으면 insert가 커밋 직전
+     * flush로 미뤄져, 유니크 충돌이 이 try 블록 밖에서 터진다.
      */
     private Contributor insertContributor(GithubRepository repository,
                                           CollectedPullRequestData collected, Long githubUserId,
                                           Long projectId) {
         try {
-            return contributorRepository.save(Contributor.of(repository.getProject(), githubUserId,
+            return contributorRepository.saveAndFlush(Contributor.of(repository.getProject(), githubUserId,
                     collected.authorLogin(), collected.authorAvatarUrl()));
         } catch (DataIntegrityViolationException e) {
             return contributorRepository.findByProjectIdAndGithubUserId(projectId, githubUserId)

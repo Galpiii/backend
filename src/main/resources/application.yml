@@ -35,7 +35,15 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        dialect: com.github.galpiii.galpi.global.persistence.GalpiPostgreSQLDialect
         default_batch_fetch_size: ${JPA_BATCH_FETCH_SIZE}
+        # 같은 종류의 insert·update·delete를 50개씩 묶어 한 번에 보낸다.
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        id:
+          db_structure_naming_strategy: com.github.galpiii.galpi.global.persistence.IdentitySequenceNamingStrategy
     open-in-view: false
 
   flyway:
