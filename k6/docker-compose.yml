@@ -1,0 +1,59 @@
+# 앱과 DB의 CPU·메모리를 고정해, 같은 맥북에서 k6를 돌려도 매번 같은 조건에서 측정한다.
+name: galpi-perf
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: galpi_perf
+      POSTGRES_USER: galpi
+      POSTGRES_PASSWORD: galpi
+    ports:
+      - "55432:5432"
+    volumes:
+      - perf-db:/var/lib/postgresql/data
+    cpus: 1
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U galpi -d galpi_perf"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    cpus: 0.5
+    mem_limit: 256m
+
+  app:
+    build:
+      context: ..
+    env_file: .env.perf
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://db:5432/galpi_perf
+      DB_USERNAME: galpi
+      DB_PASSWORD: galpi
+      DB_POOL_MAX_SIZE: 10
+      DB_POOL_MIN_IDLE: 10
+      DB_CONNECTION_TIMEOUT: 30000
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      FLYWAY_ENABLED: "true"
+      JPA_DDL_AUTO: validate
+      LOG_LEVEL_SQL: warn
+      DATASOURCE_PROXY_ENABLED: "false"
+      ANALYSIS_WORKER_ENABLED: "false"
+      PR_SUMMARY_WORKER_ENABLED: "false"
+      FEATURE_MATCH_ENABLED: "false"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    cpus: 2
+    mem_limit: 2g
+
+volumes:
+  perf-db:
