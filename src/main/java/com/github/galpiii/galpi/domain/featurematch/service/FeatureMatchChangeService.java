@@ -19,6 +19,7 @@ import com.github.galpiii.galpi.domain.featurematch.support.FeatureMatchSnapshot
 import com.github.galpiii.galpi.domain.pullrequest.entity.PullRequestAnalysisStatus;
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -100,6 +101,7 @@ public class FeatureMatchChangeService {
         }
     }
 
+    @MeasureTime("기능대조 조회: 변경 여부 계산")
     public FeatureMatchChangesResponse get(long projectId, long userId) {
         Changes changes = changes(projectId, userId);
         List<PrRow> readyChanges = changes.analysisBlocked() ? List.of() : changes.changedPullRequests();

@@ -41,7 +41,7 @@ services:
       FLYWAY_ENABLED: "true"
       JPA_DDL_AUTO: validate
       LOG_LEVEL_SQL: warn
-      DATASOURCE_PROXY_ENABLED: "false"
+      DATASOURCE_PROXY_ENABLED: ${DATASOURCE_PROXY_ENABLED:-false}
       ANALYSIS_WORKER_ENABLED: "false"
       PR_SUMMARY_WORKER_ENABLED: "false"
       FEATURE_MATCH_ENABLED: "false"

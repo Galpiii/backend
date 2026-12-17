@@ -19,6 +19,7 @@ import com.github.galpiii.galpi.domain.featurespec.repository.SplitFeatureSugges
 import com.github.galpiii.galpi.domain.featurespec.repository.SplitSuggestionFeatureRequirementRepository;
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,7 @@ public class FeatureReviewQueryService {
      * 읽고, 특이사항이 있는 기능 집합은 응답에도 필요해 이미 손에 있다.
      */
     @Transactional(readOnly = true)
+    @MeasureTime("기능 목록 조회 전체")
     public FeatureReviewResponse list(Long specDocumentId, Long userId, FeatureReviewFilter filter) {
         requireSpecDocument(specDocumentId, userId);
 
