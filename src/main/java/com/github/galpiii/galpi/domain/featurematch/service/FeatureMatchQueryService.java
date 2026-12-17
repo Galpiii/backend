@@ -23,6 +23,7 @@ import com.github.galpiii.galpi.domain.pullrequest.entity.PullRequestAnalysisSta
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.BadRequestException;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -51,6 +52,7 @@ public class FeatureMatchQueryService {
     private final FeatureMatchChangeService changes;
     private final FeatureMatchCurrentPullRequestRepository currentPrRepository;
 
+    @MeasureTime("기능대조 조회: 결과 목록 전체")
     public FeatureMatchResultsResponse results(
             long projectId,
             long userId,
@@ -104,6 +106,7 @@ public class FeatureMatchQueryService {
                 view.run().finishedAt(), summary, repositories, sections, changeStatus);
     }
 
+    @MeasureTime("기능대조 조회: 기능별 결과 전체")
     public FeatureMatchDetailResponse detail(long featureId, long userId, Long repositoryId) {
         long projectId = scope.featureProject(featureId, userId);
         View view = scope.result(projectId, userId, false);

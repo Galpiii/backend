@@ -13,6 +13,7 @@ import com.github.galpiii.galpi.domain.featurespec.repository.SpecDocumentReposi
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.ConflictException;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
+import com.github.galpiii.galpi.global.perf.MeasureTime;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -54,6 +55,7 @@ public class FeatureMatchScope {
         return project;
     }
 
+    @MeasureTime("기능대조 조회: 결과 데이터 조회")
     public View result(long projectId, long userId, boolean lock) {
         ProjectRow project = project(projectId, userId, lock);
         if (lock && project.activeSpecDocumentId() != null) {
