@@ -10,6 +10,8 @@ import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.PrRow;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.RequirementRow;
 import com.github.galpiii.galpi.domain.featurematch.exception.FeatureMatchInputTooLargeException;
 import com.github.galpiii.galpi.domain.featurematch.repository.FeatureMatchQueryRepository;
+import com.github.galpiii.galpi.global.perf.SectionTimer;
+import com.github.galpiii.galpi.global.perf.SectionTimer.Section;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -101,7 +103,14 @@ public class FeatureMatchInputAssembler {
         remaining -= used;
         List<FileRow> changedFiles = suppliedFiles == null ? queryRepository.files(pr.id()) : suppliedFiles;
         for (FileRow file : changedFiles) {
-            if (paths.isSecretPath(file.path())) {
+            boolean secretPath;
+            long pathStart = SectionTimer.start();
+            try {
+                secretPath = paths.isSecretPath(file.path());
+            } finally {
+                SectionTimer.stop(Section.PATH, pathStart);
+            }
+            if (secretPath) {
                 continue;
             }
             FeatureMatchingRequest.ChangedFile value = new FeatureMatchingRequest.ChangedFile(
@@ -113,8 +122,10 @@ public class FeatureMatchInputAssembler {
             files.add(value);
             remaining -= cost;
         }
+        long logStart = SectionTimer.start();
         log.info("[기능대조] 입력 구성 prId={} commits={}/{} files={}/{} remainingChars={}",
                 pr.id(), commits.size(), candidates.size(), files.size(), changedFiles.size(), remaining);
+        SectionTimer.stop(Section.LOG, logStart);
         return pullRequest;
     }
 
@@ -155,7 +166,13 @@ public class FeatureMatchInputAssembler {
         if (value == null) {
             return null;
         }
-        String masked = scanner.mask(value).text();
+        String masked;
+        long t = SectionTimer.start();
+        try {
+            masked = scanner.mask(value).text();
+        } finally {
+            SectionTimer.stop(Section.MASK, t);
+        }
         if (max == null || masked.length() <= max) {
             return masked;
         }
