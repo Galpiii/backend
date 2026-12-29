@@ -220,10 +220,6 @@ decorator:
     datasource-proxy:
       count-query: true
 
-perf:
-  section-timer:
-    enabled: ${SECTION_TIMER_ENABLED:false}
-
 springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}

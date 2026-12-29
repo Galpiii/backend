@@ -22,11 +22,8 @@ import com.github.galpiii.galpi.domain.pullrequest.entity.PullRequestAnalysisSta
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
 import com.github.galpiii.galpi.global.perf.MeasureTime;
-import com.github.galpiii.galpi.global.perf.SectionTimer;
-import com.github.galpiii.galpi.global.perf.SectionTimer.Section;
 import com.github.galpiii.galpi.global.util.Hashes;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -41,11 +38,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -137,12 +132,10 @@ public class FeatureMatchChangeService {
     /** 이미 읽은 결과 화면 데이터로 변경 여부를 계산한다. 같은 트랜잭션에서 읽은 view만 넘긴다. */
     @MeasureTime("기능대조 조회: 변경 여부 계산")
     public FeatureMatchChangesResponse get(FeatureMatchScope.View view) {
-        SectionTimer.reset();
-        long total = SectionTimer.start();
         long projectId = view.project().id();
-        FeatureMatchCurrentState state = db(() -> stateRepository.findById(projectId))
+        FeatureMatchCurrentState state = stateRepository.findById(projectId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.FEATURE_MATCH_RESULT_NOT_FOUND));
-        return response(compare(projectId, state, view.features(), view.requirements(), view.prs(), total));
+        return response(compare(projectId, state, view.features(), view.requirements(), view.prs()));
     }
 
     private static FeatureMatchChangesResponse response(Changes changes) {
@@ -173,28 +166,26 @@ public class FeatureMatchChangeService {
     }
 
     public Changes changes(long projectId, long userId) {
-        SectionTimer.reset();
-        long total = SectionTimer.start();
-        var project = db(() -> queryRepository.project(projectId, userId, false));
+        var project = queryRepository.project(projectId, userId, false);
         if (project == null) {
             throw new NotFoundException(ErrorCode.PROJECT_NOT_FOUND);
         }
-        FeatureMatchCurrentState state = db(() -> stateRepository.findById(projectId))
+        FeatureMatchCurrentState state = stateRepository.findById(projectId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.FEATURE_MATCH_RESULT_NOT_FOUND));
         if (!Objects.equals(project.activeSpecDocumentId(), state.getSpecDocument().getId())) {
             throw new NotFoundException(ErrorCode.FEATURE_MATCH_RESULT_NOT_FOUND);
         }
-        List<FeatureRow> features = db(() -> queryRepository.features(state.getSpecDocument().getId()));
-        var requirements = db(() -> queryRepository.requirements(state.getSpecDocument().getId()));
-        List<PrRow> prs = db(() -> queryRepository.pullRequests(projectId));
-        return compare(projectId, state, features, requirements, prs, total);
+        List<FeatureRow> features = queryRepository.features(state.getSpecDocument().getId());
+        var requirements = queryRepository.requirements(state.getSpecDocument().getId());
+        List<PrRow> prs = queryRepository.pullRequests(projectId);
+        return compare(projectId, state, features, requirements, prs);
     }
 
     private Changes compare(long projectId, FeatureMatchCurrentState state, List<FeatureRow> features,
-                            List<RequirementRow> requirements, List<PrRow> prs, long total) {
+                            List<RequirementRow> requirements, List<PrRow> prs) {
         String featureHash = FeatureMatchSnapshot.featureHash(features, requirements);
         Map<Long, String> currentFeatures = FeatureMatchSnapshot.featureHashes(features, requirements);
-        Map<Long, String> savedFeatures = db(() -> featureRepository.findAllByProjectId(projectId)).stream()
+        Map<Long, String> savedFeatures = featureRepository.findAllByProjectId(projectId).stream()
                 .collect(Collectors.toMap(FeatureMatchCurrentFeature::getFeatureId,
                         FeatureMatchCurrentFeature::getSnapshotHash));
         // V17 결과를 마이그레이션한 프로젝트는 기능별 해시가 없다. 전체 해시가 같으면 변경이 없다.
@@ -207,7 +198,7 @@ public class FeatureMatchChangeService {
         boolean fullRequired = !changedFeatures.isEmpty()
                 || (!legacy && savedFeatures.isEmpty() && !Objects.equals(state.getFeatureSnapshotHash(), featureHash));
 
-        Map<Long, FeatureMatchCurrentPullRequest> savedPrs = db(() -> pullRequestRepository.findAllByProjectId(projectId)).stream()
+        Map<Long, FeatureMatchCurrentPullRequest> savedPrs = pullRequestRepository.findAllByProjectId(projectId).stream()
                 .collect(Collectors.toMap(FeatureMatchCurrentPullRequest::getPullRequestId, pr -> pr));
         Map<Long, List<String>> commits = new HashMap<>();
         Map<Long, List<FileRow>> files = new HashMap<>();
@@ -225,20 +216,16 @@ public class FeatureMatchChangeService {
         for (int start = 0; start < comparableIds.size(); start += INPUT_BATCH_SIZE) {
             List<Long> batch = comparableIds.subList(start,
                     Math.min(start + INPUT_BATCH_SIZE, comparableIds.size()));
-            db(() -> queryRepository.commitInputs(batch)).forEach(row ->
+            queryRepository.commitInputs(batch).forEach(row ->
                     commits.computeIfAbsent(row.pullRequestId(), ignored -> new ArrayList<>()).add(row.message()));
-            db(() -> queryRepository.fileInputs(batch)).forEach(row ->
+            queryRepository.fileInputs(batch).forEach(row ->
                     files.computeIfAbsent(row.pullRequestId(), ignored -> new ArrayList<>())
                             .add(new FileRow(row.path(), row.changeStatus(), row.additions(), row.deletions())));
         }
-        long[] beforeLoop = SectionTimer.snapshot();
-        long loop = SectionTimer.start();
         Map<Long, Boolean> sourceChanges = prs.stream()
                 .collect(Collectors.toMap(PrRow::id, pr -> sourceChanged(pr, savedPrs.get(pr.id()),
                         cachedHashes.get(pr.id()), commits.getOrDefault(pr.id(), List.of()),
                         files.getOrDefault(pr.id(), List.of()))));
-        long loopNanos = SectionTimer.enabled() ? System.nanoTime() - loop : 0L;
-        long[] afterLoop = SectionTimer.snapshot();
         List<PrRow> changedPrs = prs.stream()
                 .filter(pr -> pr.analysisStatus() == PullRequestAnalysisStatus.COMPLETED
                         && Objects.equals(pr.headSha(), pr.analysisHeadSha()))
@@ -249,43 +236,12 @@ public class FeatureMatchChangeService {
                 && (pr.analysisStatus() == PullRequestAnalysisStatus.FAILED
                 || pr.analysisStatus() == PullRequestAnalysisStatus.CANCELLED)
                 && sourceChanges.get(pr.id()));
-        boolean analysisBlocked = db(() -> queryRepository.collectionBusy(projectId))
+        boolean analysisBlocked = queryRepository.collectionBusy(projectId)
                 || prs.stream().anyMatch(FeatureMatchChangeService::analysisNotReady);
         Set<Long> currentPrIds = prs.stream().map(PrRow::id).collect(Collectors.toSet());
         List<Long> removedPrs = savedPrs.keySet().stream().filter(id -> !currentPrIds.contains(id)).sorted().toList();
-        logSections(total, loopNanos, beforeLoop, afterLoop, prs.size());
         return new Changes(state, features, prs, changedPrs, removedPrs, removedFeatures,
                 changedFeatures, fullRequired, featureHash, pullRequestChanged, analysisBlocked, reanalysisRequired);
-    }
-
-    private static <T> T db(Supplier<T> query) {
-        long t = SectionTimer.start();
-        try {
-            return query.get();
-        } finally {
-            SectionTimer.stop(Section.DB, t);
-        }
-    }
-
-    /** 변경 감지의 구간별 소요 시간을 로그로 남긴다. */
-    private static void logSections(long totalStart, long loopNanos, long[] beforeLoop, long[] afterLoop, int prCount) {
-        if (!SectionTimer.enabled()) {
-            return;
-        }
-        long totalNanos = System.nanoTime() - totalStart;
-        log.info("[구간 측정] 변경 감지 | total={}ms db={}ms loop={}ms mask={}ms path={}ms json={}ms sha={}ms log={}ms prs={}",
-                millis(totalNanos), millis(SectionTimer.snapshot()[Section.DB.ordinal()]), millis(loopNanos),
-                loopMillis(Section.MASK, beforeLoop, afterLoop), loopMillis(Section.PATH, beforeLoop, afterLoop),
-                loopMillis(Section.JSON, beforeLoop, afterLoop), loopMillis(Section.SHA, beforeLoop, afterLoop),
-                loopMillis(Section.LOG, beforeLoop, afterLoop), prCount);
-    }
-
-    private static String loopMillis(Section section, long[] before, long[] after) {
-        return millis(after[section.ordinal()] - before[section.ordinal()]);
-    }
-
-    private static String millis(long nanos) {
-        return String.format("%.3f", nanos / 1e6);
     }
 
     private static boolean hasInputSnapshot(FeatureMatchCurrentPullRequest previous) {

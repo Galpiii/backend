@@ -6,8 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.galpiii.galpi.ai.dto.FeatureMatchingRequest;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.FeatureRow;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.RequirementRow;
-import com.github.galpiii.galpi.global.perf.SectionTimer;
-import com.github.galpiii.galpi.global.perf.SectionTimer.Section;
 import com.github.galpiii.galpi.global.util.Hashes;
 
 import java.util.ArrayList;
@@ -38,7 +36,7 @@ public final class FeatureMatchSnapshot {
 
     public static String featureHash(List<FeatureRow> features, List<RequirementRow> requirements) {
         // 검토 여부는 매칭의 의미를 바꾸지 않는다. 이름/요구사항/섹션/순서만 비교한다.
-        return sha256(json(sections(features, requirements)));
+        return Hashes.sha256Hex(json(sections(features, requirements)));
     }
 
     public static Map<Long, String> featureHashes(List<FeatureRow> features, List<RequirementRow> requirements) {
@@ -46,7 +44,7 @@ public final class FeatureMatchSnapshot {
         for (FeatureRow feature : features) {
             List<RequirementRow> owned = requirements.stream()
                     .filter(requirement -> requirement.featureId() == feature.id()).toList();
-            hashes.put(feature.id(), sha256(json(Arrays.asList(
+            hashes.put(feature.id(), Hashes.sha256Hex(json(Arrays.asList(
                     feature.sectionId(), feature.sectionTitle(), feature.sectionOrder(),
                     feature.name(), feature.displayOrder(),
                     owned.stream().map(requirement -> Arrays.asList(
@@ -69,31 +67,19 @@ public final class FeatureMatchSnapshot {
     }
 
     public static String analysisHash(FeatureMatchingRequest.PullRequest pr) {
-        return sha256(json(pr));
+        return Hashes.sha256Hex(json(pr));
     }
 
     public static String sourceHash(FeatureMatchingRequest.PullRequest pr) {
-        return sha256(json(Arrays.asList(pr.repositoryName(), pr.title(), pr.body(),
+        return Hashes.sha256Hex(json(Arrays.asList(pr.repositoryName(), pr.title(), pr.body(),
                 pr.commitMessages(), pr.changedFiles())));
     }
 
     public static String json(Object value) {
-        long t = SectionTimer.start();
         try {
             return JSON.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("대조 입력을 직렬화할 수 없습니다.", e);
-        } finally {
-            SectionTimer.stop(Section.JSON, t);
-        }
-    }
-
-    private static String sha256(String value) {
-        long t = SectionTimer.start();
-        try {
-            return Hashes.sha256Hex(value);
-        } finally {
-            SectionTimer.stop(Section.SHA, t);
         }
     }
 
