@@ -1,7 +1,9 @@
 package com.github.galpiii.galpi.domain.collection.repository;
 
 import com.github.galpiii.galpi.domain.collection.entity.PullRequest;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -12,6 +14,15 @@ import java.util.Optional;
 public interface PullRequestRepository extends JpaRepository<PullRequest, Long> {
 
     Optional<PullRequest> findByRepositoryIdAndNumber(Long repositoryId, Integer number);
+
+    /** 같은 PR을 동시에 저장할 때 내용 비교와 버전 증가가 섞이지 않게 행을 잠근다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select pullRequest from PullRequest pullRequest
+            where pullRequest.repository.id = :repositoryId and pullRequest.number = :number
+            """)
+    Optional<PullRequest> findByRepositoryIdAndNumberForUpdate(@Param("repositoryId") Long repositoryId,
+                                                               @Param("number") Integer number);
 
     List<PullRequest> findAllByRepositoryIdAndNumberIn(Long repositoryId,
                                                        Collection<Integer> numbers);

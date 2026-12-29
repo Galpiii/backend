@@ -24,6 +24,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 병합된 PR 하나. draft·closed-unmerged·open은 수집하지 않으므로 {@code mergedAt}이 항상 있다.
@@ -108,6 +109,15 @@ public class PullRequest extends BaseEntity {
     @Column(nullable = false)
     private OffsetDateTime collectedAt;
 
+    /**
+     * 제목·본문·커밋·변경 파일이 바뀌면 커지는 버전. 기능대조가 PR 변경 여부를 판단하는 기준이다.
+     *
+     * <p>이 값들을 쓰는 경로를 추가하면 {@link #increaseContentVersion()}도 같은 트랜잭션에서
+     * 호출해야 한다.
+     */
+    @Column(nullable = false)
+    private long contentVersion;
+
     @Builder
     private PullRequest(GithubRepository repository, Contributor contributor,
                         Long githubPullRequestId, Integer number, String title, String body,
@@ -143,6 +153,9 @@ public class PullRequest extends BaseEntity {
      * 이번에는 올 수도 있다. 불완전 사유는 누적하지 않고 이번 수집 결과로 갈아 끼운다.
      */
     public void refresh(PullRequest collected) {
+        if (!Objects.equals(this.title, collected.title) || !Objects.equals(this.body, collected.body)) {
+            increaseContentVersion();
+        }
         this.contributor = collected.contributor;
         this.title = collected.title;
         this.body = collected.body;
@@ -159,6 +172,10 @@ public class PullRequest extends BaseEntity {
         this.htmlUrl = collected.htmlUrl;
         this.collectedAt = OffsetDateTime.now();
         applyIncompleteReasons(collected.incompleteReasons);
+    }
+
+    public void increaseContentVersion() {
+        this.contentVersion++;
     }
 
     private void applyIncompleteReasons(List<IncompleteReason> reasons) {

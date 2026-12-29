@@ -17,11 +17,14 @@ import com.github.galpiii.galpi.global.error.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -38,6 +41,8 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class PullRequestWriter {
+
+    private static final Pageable ORDER_BY_ID = Pageable.unpaged(Sort.by("id"));
 
     private final GithubRepositoryRepository repositoryRepository;
     private final ContributorRepository contributorRepository;
@@ -65,8 +70,7 @@ public class PullRequestWriter {
         Contributor contributor = upsertContributor(repository, collected);
         PullRequest pullRequest = upsertPullRequest(repository, contributor, collected);
 
-        replaceFiles(pullRequest, collected.files());
-        replaceCommits(pullRequest, collected.commits());
+        replaceContents(pullRequest, collected.files(), collected.commits());
 
         return pullRequest.getId();
     }
@@ -134,7 +138,7 @@ public class PullRequestWriter {
                 .build();
 
         return pullRequestRepository
-                .findByRepositoryIdAndNumber(repository.getId(), collected.number())
+                .findByRepositoryIdAndNumberForUpdate(repository.getId(), collected.number())
                 .map(existing -> {
                     existing.refresh(built);
                     return existing;
@@ -143,13 +147,36 @@ public class PullRequestWriter {
     }
 
     /**
-     * 기존 행을 지우고 새로 넣는다.
+     * 저장된 내용과 다를 때만 기존 행을 지우고 새로 넣는다.
      *
      * <p>경로 단위로 대조해 갱신하면 지난번에 있다가 이번에 사라진 파일이 남는다. 다시 수집한
      * 결과가 곧 현재 상태이므로 통째로 갈아 끼우는 편이 정확하다.
      */
-    private void replaceFiles(PullRequest pullRequest, List<CollectedFileData> files) {
-        fileRepository.deleteAllByPullRequestId(pullRequest.getId());
+    private void replaceContents(PullRequest pullRequest, List<CollectedFileData> files,
+                                 List<CollectedCommitData> commits) {
+        List<PullRequestFile> savedFiles =
+                fileRepository.findAllByPullRequestId(pullRequest.getId(), ORDER_BY_ID);
+        List<PullRequestCommit> savedCommits =
+                commitRepository.findAllByPullRequestId(pullRequest.getId(), ORDER_BY_ID);
+        boolean filesChanged = !savedFiles.stream().map(CollectedFileData::from).toList().equals(files);
+        boolean commitsChanged = !savedCommits.stream()
+                .map(commit -> CollectedCommitData.from(commit).normalized()).toList()
+                .equals(commits.stream().map(CollectedCommitData::normalized).toList());
+
+        if (filesChanged || commitsChanged) {
+            pullRequest.increaseContentVersion();
+        }
+        if (filesChanged) {
+            replaceFiles(pullRequest, savedFiles, files);
+        }
+        if (commitsChanged) {
+            replaceCommits(pullRequest, savedCommits, commits);
+        }
+    }
+
+    private void replaceFiles(PullRequest pullRequest, List<PullRequestFile> saved,
+                              List<CollectedFileData> files) {
+        fileRepository.deleteAll(saved);
         fileRepository.flush();
 
         // patch는 여기 오지 않는다. 이 메서드가 다루는 값에 diff 원문이 없다는 것이 중요하다.
@@ -161,8 +188,9 @@ public class PullRequestWriter {
         fileRepository.saveAll(entities);
     }
 
-    private void replaceCommits(PullRequest pullRequest, List<CollectedCommitData> commits) {
-        commitRepository.deleteAllByPullRequestId(pullRequest.getId());
+    private void replaceCommits(PullRequest pullRequest, List<PullRequestCommit> saved,
+                                List<CollectedCommitData> commits) {
+        commitRepository.deleteAll(saved);
         commitRepository.flush();
 
         List<PullRequestCommit> entities = commits.stream()
@@ -199,9 +227,25 @@ public class PullRequestWriter {
     public record CollectedFileData(String path, String previousPath, ChangeStatus changeStatus,
                                     int additions, int deletions, int changes,
                                     boolean patchOmitted) {
+
+        private static CollectedFileData from(PullRequestFile file) {
+            return new CollectedFileData(file.getPath(), file.getPreviousPath(), file.getChangeStatus(),
+                    file.getAdditions(), file.getDeletions(), file.getChanges(), file.isPatchOmitted());
+        }
     }
 
     public record CollectedCommitData(String sha, String message, String authorLogin,
                                       Long authorGithubId, OffsetDateTime authoredAt) {
+
+        private static CollectedCommitData from(PullRequestCommit commit) {
+            return new CollectedCommitData(commit.getSha(), commit.getMessage(), commit.getAuthorLogin(),
+                    commit.getAuthorGithubId(), commit.getAuthoredAt());
+        }
+
+        /** 시간대 표기만 다른 같은 시각을 같게 비교하기 위해 UTC로 맞춘다. */
+        private CollectedCommitData normalized() {
+            return new CollectedCommitData(sha, message, authorLogin, authorGithubId,
+                    authoredAt.withOffsetSameInstant(ZoneOffset.UTC));
+        }
     }
 }
