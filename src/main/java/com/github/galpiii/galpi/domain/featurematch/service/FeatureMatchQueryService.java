@@ -60,7 +60,7 @@ public class FeatureMatchQueryService {
             String query,
             FeatureMatchFilter filter) {
         View view = scope.result(projectId, userId, false);
-        FeatureMatchChangesResponse changeStatus = changes.get(projectId, userId);
+        FeatureMatchChangesResponse changeStatus = changes.get(view);
         scope.repositoryScope(view, repositoryId);
         List<MatchRow> scoped = scopeMatches(view, repositoryId);
         Set<Long> matched = matchedPrIds(view.matches());
@@ -110,7 +110,7 @@ public class FeatureMatchQueryService {
     public FeatureMatchDetailResponse detail(long featureId, long userId, Long repositoryId) {
         long projectId = scope.featureProject(featureId, userId);
         View view = scope.result(projectId, userId, false);
-        FeatureMatchChangesResponse changeStatus = changes.get(projectId, userId);
+        FeatureMatchChangesResponse changeStatus = changes.get(view);
         scope.repositoryScope(view, repositoryId);
         FeatureRow feature = view.features().stream().filter(item -> item.id() == featureId).findFirst()
                 .orElseThrow(() -> {

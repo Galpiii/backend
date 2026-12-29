@@ -3,6 +3,7 @@ package com.github.galpiii.galpi.domain.featurematch.service;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.FeatureRow;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.FileRow;
 import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.PrRow;
+import com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows.RequirementRow;
 import com.github.galpiii.galpi.domain.featurematch.dto.response.FeatureMatchChangesResponse;
 import com.github.galpiii.galpi.domain.featurematch.entity.FeatureMatchCurrentFeature;
 import com.github.galpiii.galpi.domain.featurematch.entity.FeatureMatchCurrentPullRequest;
@@ -130,7 +131,21 @@ public class FeatureMatchChangeService {
 
     @MeasureTime("기능대조 조회: 변경 여부 계산")
     public FeatureMatchChangesResponse get(long projectId, long userId) {
-        Changes changes = changes(projectId, userId);
+        return response(changes(projectId, userId));
+    }
+
+    /** 이미 읽은 결과 화면 데이터로 변경 여부를 계산한다. 같은 트랜잭션에서 읽은 view만 넘긴다. */
+    @MeasureTime("기능대조 조회: 변경 여부 계산")
+    public FeatureMatchChangesResponse get(FeatureMatchScope.View view) {
+        SectionTimer.reset();
+        long total = SectionTimer.start();
+        long projectId = view.project().id();
+        FeatureMatchCurrentState state = db(() -> stateRepository.findById(projectId))
+                .orElseThrow(() -> new NotFoundException(ErrorCode.FEATURE_MATCH_RESULT_NOT_FOUND));
+        return response(compare(projectId, state, view.features(), view.requirements(), view.prs(), total));
+    }
+
+    private static FeatureMatchChangesResponse response(Changes changes) {
         List<PrRow> readyChanges = changes.analysisBlocked() ? List.of() : changes.changedPullRequests();
         return new FeatureMatchChangesResponse(
                 changes.stale() ? FeatureMatchChangesResponse.Freshness.STALE
@@ -171,6 +186,12 @@ public class FeatureMatchChangeService {
         }
         List<FeatureRow> features = db(() -> queryRepository.features(state.getSpecDocument().getId()));
         var requirements = db(() -> queryRepository.requirements(state.getSpecDocument().getId()));
+        List<PrRow> prs = db(() -> queryRepository.pullRequests(projectId));
+        return compare(projectId, state, features, requirements, prs, total);
+    }
+
+    private Changes compare(long projectId, FeatureMatchCurrentState state, List<FeatureRow> features,
+                            List<RequirementRow> requirements, List<PrRow> prs, long total) {
         String featureHash = FeatureMatchSnapshot.featureHash(features, requirements);
         Map<Long, String> currentFeatures = FeatureMatchSnapshot.featureHashes(features, requirements);
         Map<Long, String> savedFeatures = db(() -> featureRepository.findAllByProjectId(projectId)).stream()
@@ -186,7 +207,6 @@ public class FeatureMatchChangeService {
         boolean fullRequired = !changedFeatures.isEmpty()
                 || (!legacy && savedFeatures.isEmpty() && !Objects.equals(state.getFeatureSnapshotHash(), featureHash));
 
-        List<PrRow> prs = db(() -> queryRepository.pullRequests(projectId));
         Map<Long, FeatureMatchCurrentPullRequest> savedPrs = db(() -> pullRequestRepository.findAllByProjectId(projectId)).stream()
                 .collect(Collectors.toMap(FeatureMatchCurrentPullRequest::getPullRequestId, pr -> pr));
         Map<Long, List<String>> commits = new HashMap<>();
