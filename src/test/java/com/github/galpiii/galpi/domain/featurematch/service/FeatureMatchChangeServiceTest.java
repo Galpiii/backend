@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class FeatureMatchChangeServiceTest {
 
     @Test
-    @DisplayName("결과가 있는 PR 300건도 커밋·파일을 각각 한 번만 일괄 조회한다")
+    @DisplayName("결과가 있는 PR 300건도 커밋·파일을 각각 한 번만 일괄 조회하고, 다시 조회하면 해시를 재사용한다")
     void batchesPullRequestInputsForChanges() {
         long projectId = 1;
         long userId = 2;
@@ -84,5 +84,11 @@ class FeatureMatchChangeServiceTest {
         verify(queries, times(1)).fileInputs(anyList());
         verify(assembler, never()).pullRequest(any(), anyInt());
         verify(assembler, never()).sourcePullRequest(any(), anyInt(), anyInt());
+
+        service.changes(projectId, userId);
+
+        verify(queries, times(1)).commitInputs(anyList());
+        verify(queries, times(1)).fileInputs(anyList());
+        verify(assembler, times(300)).pullRequest(any(), eq(10), anyList(), anyList());
     }
 }

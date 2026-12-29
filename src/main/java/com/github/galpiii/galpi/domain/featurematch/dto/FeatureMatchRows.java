@@ -61,7 +61,7 @@ public final class FeatureMatchRows {
                         String body, String headSha, String authorLogin, OffsetDateTime mergedAt,
                         String htmlUrl, DataCompleteness dataCompleteness, Long analysisId,
                         PullRequestAnalysisStatus analysisStatus, String analysisHeadSha,
-                        String summary, ChangeType changeType) {
+                        String summary, ChangeType changeType, long contentVersion) {
     }
 
     public record MatchRow(long id, long featureId, long pullRequestId, FeatureMatchSource source,

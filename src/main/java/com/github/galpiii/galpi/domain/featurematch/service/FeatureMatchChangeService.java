@@ -16,12 +16,14 @@ import com.github.galpiii.galpi.domain.featurematch.repository.FeatureMatchQuery
 import com.github.galpiii.galpi.domain.featurematch.repository.FeatureMatchTargetRepository;
 import com.github.galpiii.galpi.domain.featurematch.support.FeatureMatchInputAssembler;
 import com.github.galpiii.galpi.domain.featurematch.support.FeatureMatchSnapshot;
+import com.github.galpiii.galpi.domain.pullrequest.entity.ChangeType;
 import com.github.galpiii.galpi.domain.pullrequest.entity.PullRequestAnalysisStatus;
 import com.github.galpiii.galpi.global.error.ErrorCode;
 import com.github.galpiii.galpi.global.error.exception.NotFoundException;
 import com.github.galpiii.galpi.global.perf.MeasureTime;
 import com.github.galpiii.galpi.global.perf.SectionTimer;
 import com.github.galpiii.galpi.global.perf.SectionTimer.Section;
+import com.github.galpiii.galpi.global.util.Hashes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -31,7 +33,9 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +50,7 @@ import java.util.stream.Stream;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class FeatureMatchChangeService {
     private static final int INPUT_BATCH_SIZE = 500;
+    private static final int MAX_CACHED_HASHES = 10_000;
 
     private final FeatureMatchQueryRepository queryRepository;
     private final FeatureMatchCurrentStateRepository stateRepository;
@@ -53,6 +58,23 @@ public class FeatureMatchChangeService {
     private final FeatureMatchCurrentPullRequestRepository pullRequestRepository;
     private final FeatureMatchTargetRepository targetRepository;
     private final FeatureMatchInputAssembler assembler;
+
+    /** PR별로 마지막에 계산한 입력 해시. 오래 쓰지 않은 PR부터 버린다. */
+    private final Map<Long, CachedHash> hashCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Long, CachedHash> eldest) {
+                    return size() > MAX_CACHED_HASHES;
+                }
+            });
+
+    /** 입력 해시를 결정하는 값. PR 원문 대신 contentVersion을 쓰고 요약은 해시로 담는다. */
+    private record HashKey(boolean analyzed, long contentVersion, String fullName,
+                           String summaryHash, ChangeType changeType, int reservedChars) {
+    }
+
+    private record CachedHash(HashKey key, String hash) {
+    }
 
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
@@ -169,8 +191,15 @@ public class FeatureMatchChangeService {
                 .collect(Collectors.toMap(FeatureMatchCurrentPullRequest::getPullRequestId, pr -> pr));
         Map<Long, List<String>> commits = new HashMap<>();
         Map<Long, List<FileRow>> files = new HashMap<>();
+        Map<Long, String> cachedHashes = new HashMap<>();
+        prs.stream().filter(pr -> hasInputSnapshot(savedPrs.get(pr.id()))).forEach(pr -> {
+            CachedHash cached = hashCache.get(pr.id());
+            if (cached != null && cached.key().equals(hashKey(pr, savedPrs.get(pr.id())))) {
+                cachedHashes.put(pr.id(), cached.hash());
+            }
+        });
         List<Long> comparableIds = prs.stream()
-                .filter(pr -> hasInputSnapshot(savedPrs.get(pr.id())))
+                .filter(pr -> hasInputSnapshot(savedPrs.get(pr.id())) && !cachedHashes.containsKey(pr.id()))
                 .map(PrRow::id).toList();
         // 쿼리별 IN 절과 응답 크기를 제한하면서 PR마다 기존과 동일한 앞 100/300건만 읽는다.
         for (int start = 0; start < comparableIds.size(); start += INPUT_BATCH_SIZE) {
@@ -186,7 +215,8 @@ public class FeatureMatchChangeService {
         long loop = SectionTimer.start();
         Map<Long, Boolean> sourceChanges = prs.stream()
                 .collect(Collectors.toMap(PrRow::id, pr -> sourceChanged(pr, savedPrs.get(pr.id()),
-                        commits.getOrDefault(pr.id(), List.of()), files.getOrDefault(pr.id(), List.of()))));
+                        cachedHashes.get(pr.id()), commits.getOrDefault(pr.id(), List.of()),
+                        files.getOrDefault(pr.id(), List.of()))));
         long loopNanos = SectionTimer.enabled() ? System.nanoTime() - loop : 0L;
         long[] afterLoop = SectionTimer.snapshot();
         List<PrRow> changedPrs = prs.stream()
@@ -243,7 +273,22 @@ public class FeatureMatchChangeService {
                 && previous.getAnalysisInputChars() != null && previous.getSourceSnapshotHash() != null;
     }
 
-    private boolean sourceChanged(PrRow pr, FeatureMatchCurrentPullRequest previous,
+    private static boolean analyzed(PrRow pr) {
+        return pr.analysisStatus() == PullRequestAnalysisStatus.COMPLETED
+                && Objects.equals(pr.headSha(), pr.analysisHeadSha());
+    }
+
+    private static HashKey hashKey(PrRow pr, FeatureMatchCurrentPullRequest previous) {
+        if (!analyzed(pr)) {
+            return new HashKey(false, pr.contentVersion(), pr.fullName(), null, null,
+                    previous.getFeatureInputChars() + previous.getAnalysisInputChars());
+        }
+        return new HashKey(true, pr.contentVersion(), pr.fullName(),
+                pr.summary() == null ? null : Hashes.sha256Hex(pr.summary()), pr.changeType(),
+                previous.getFeatureInputChars());
+    }
+
+    private boolean sourceChanged(PrRow pr, FeatureMatchCurrentPullRequest previous, String cachedHash,
                                   List<String> commits, List<FileRow> files) {
         if (previous == null) {
             // 아직 대조 가능한 분석 결과가 없는 새 PR은 표시 결과를 낡게 만들지 않는다.
@@ -254,19 +299,28 @@ public class FeatureMatchChangeService {
             // 이전 입력을 복구할 수 없는 결과는 실제 입력을 한 번 다시 확인해야 한다.
             return true;
         }
+        String savedHash = analyzed(pr) ? previous.getAnalysisSnapshotHash() : previous.getSourceSnapshotHash();
+        if (cachedHash != null) {
+            return !Objects.equals(savedHash, cachedHash);
+        }
         try {
-            if (pr.analysisStatus() != PullRequestAnalysisStatus.COMPLETED
-                    || !Objects.equals(pr.headSha(), pr.analysisHeadSha())) {
-                // 분석 실패로 요약이 비어도 기존 AI 입력의 요약 예산을 유지해 원본 부분만 비교한다.
-                var current = assembler.sourcePullRequest(
-                        pr, previous.getFeatureInputChars(), previous.getAnalysisInputChars(), commits, files);
-                return !Objects.equals(previous.getSourceSnapshotHash(), FeatureMatchSnapshot.sourceHash(current));
-            }
-            var current = assembler.pullRequest(pr, previous.getFeatureInputChars(), commits, files);
-            return !Objects.equals(previous.getAnalysisSnapshotHash(), FeatureMatchSnapshot.analysisHash(current));
+            String currentHash = currentHash(pr, previous, commits, files);
+            hashCache.put(pr.id(), new CachedHash(hashKey(pr, previous), currentHash));
+            return !Objects.equals(savedHash, currentHash);
         } catch (FeatureMatchInputTooLargeException exception) {
             return true;
         }
+    }
+
+    private String currentHash(PrRow pr, FeatureMatchCurrentPullRequest previous,
+                               List<String> commits, List<FileRow> files) {
+        if (!analyzed(pr)) {
+            // 분석 실패로 요약이 비어도 기존 AI 입력의 요약 예산을 유지해 원본 부분만 비교한다.
+            return FeatureMatchSnapshot.sourceHash(assembler.sourcePullRequest(
+                    pr, previous.getFeatureInputChars(), previous.getAnalysisInputChars(), commits, files));
+        }
+        return FeatureMatchSnapshot.analysisHash(
+                assembler.pullRequest(pr, previous.getFeatureInputChars(), commits, files));
     }
 
     private static boolean analysisNotReady(PrRow pr) {
