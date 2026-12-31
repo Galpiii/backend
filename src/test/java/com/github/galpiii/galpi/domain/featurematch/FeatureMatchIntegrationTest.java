@@ -341,6 +341,28 @@ class FeatureMatchIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("결과 목록의 변경 상태는 변경 여부 조회와 항상 같다")
+    void resultsReportSameChangesAsChangeQuery() {
+        finish(start());
+        assertSameChanges(false, FeatureMatchChangesResponse.Freshness.CURRENT);
+
+        var analysis = analyses.findByPullRequestId(pr2.getId()).orElseThrow();
+        analysis.complete("다시 분석된 로그인 작업", ChangeType.FEATURE, "test");
+        analyses.save(analysis);
+        assertSameChanges(false, FeatureMatchChangesResponse.Freshness.STALE);
+
+        review.update(document.getId(), user.getId(), first.getId(), new FeatureUpdateRequest("가입 수정", null));
+        assertSameChanges(true, FeatureMatchChangesResponse.Freshness.STALE);
+    }
+
+    private void assertSameChanges(boolean fullRequired, FeatureMatchChangesResponse.Freshness freshness) {
+        var expected = changes.get(project.getId(), user.getId());
+        assertThat(expected.fullRequired()).isEqualTo(fullRequired);
+        assertThat(expected.freshness()).isEqualTo(freshness);
+        assertThat(queries.results(project.getId(), user.getId(), null, null, null).changes()).isEqualTo(expected);
+    }
+
+    @Test
     @DisplayName("변경된 PR 한 건만 재대조하고 다른 PR 결과는 보존한다")
     void partialRerunsOnlyChangedPullRequest() {
         long base = start();

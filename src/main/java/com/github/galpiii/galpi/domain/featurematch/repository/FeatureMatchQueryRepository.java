@@ -50,7 +50,7 @@ public interface FeatureMatchQueryRepository extends Repository<FeatureMatchRun,
             pr.id, repository.id, repository.fullName, pr.number, pr.title, pr.body, pr.headSha,
             contributor.login, pr.mergedAt, pr.htmlUrl, pr.dataCompleteness,
             analysis.id, analysis.status, analysis.headSha, analysis.summary,
-            analysis.changeType)
+            analysis.changeType, pr.contentVersion)
             from PullRequest pr join pr.repository repository left join pr.contributor contributor
             left join PullRequestAnalysis analysis on analysis.pullRequest.id = pr.id
             where analysis.id = :analysisId and repository.project.id = :projectId
@@ -133,7 +133,7 @@ public interface FeatureMatchQueryRepository extends Repository<FeatureMatchRun,
             pr.id, repository.id, repository.fullName, pr.number, pr.title, pr.body, pr.headSha,
             contributor.login, pr.mergedAt, pr.htmlUrl, pr.dataCompleteness,
             analysis.id, analysis.status, analysis.headSha, analysis.summary,
-            analysis.changeType)
+            analysis.changeType, pr.contentVersion)
             from PullRequest pr join pr.repository repository left join pr.contributor contributor
             left join PullRequestAnalysis analysis on analysis.pullRequest.id = pr.id
             where repository.project.id = :projectId and repository.unlinkedAt is null
@@ -145,7 +145,7 @@ public interface FeatureMatchQueryRepository extends Repository<FeatureMatchRun,
             select new com.github.galpiii.galpi.domain.featurematch.dto.FeatureMatchRows$PrRow(
             pr.id, repository.id, repository.fullName, pr.number, pr.title, null, pr.headSha,
             contributor.login, pr.mergedAt, pr.htmlUrl, pr.dataCompleteness,
-            analysis.id, analysis.status, analysis.headSha, analysis.summary, analysis.changeType)
+            analysis.id, analysis.status, analysis.headSha, analysis.summary, analysis.changeType, pr.contentVersion)
             from PullRequest pr join pr.repository repository left join pr.contributor contributor
             join PullRequestAnalysis analysis on analysis.pullRequest.id = pr.id
             where repository.project.id = :projectId and repository.unlinkedAt is null

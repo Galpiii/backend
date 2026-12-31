@@ -4,6 +4,8 @@ import com.github.galpiii.galpi.domain.collection.entity.ChangeStatus;
 import com.github.galpiii.galpi.domain.collection.entity.DataCompleteness;
 import com.github.galpiii.galpi.domain.collection.entity.IncompleteReason;
 import com.github.galpiii.galpi.domain.collection.entity.PullRequest;
+import com.github.galpiii.galpi.domain.collection.entity.PullRequestCommit;
+import com.github.galpiii.galpi.domain.collection.entity.PullRequestFile;
 import com.github.galpiii.galpi.domain.collection.repository.ContributorRepository;
 import com.github.galpiii.galpi.domain.collection.repository.PullRequestCommitRepository;
 import com.github.galpiii.galpi.domain.collection.repository.PullRequestFileRepository;
@@ -19,13 +21,26 @@ import com.github.galpiii.galpi.support.IntegrationTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * PR 저장을 실제 Postgres에 붙여 확인한다.
@@ -37,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PullRequestWriterIntegrationTest extends IntegrationTestSupport {
 
     private static final long INSTALLATION_ID = 100L;
+    private static final Pageable BY_ID = Pageable.unpaged(Sort.by("id"));
 
     @Autowired
     private PullRequestWriter writer;
@@ -56,6 +72,8 @@ class PullRequestWriterIntegrationTest extends IntegrationTestSupport {
     private UserRepository userRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Long repositoryId;
     private Long projectId;
@@ -155,6 +173,150 @@ class PullRequestWriterIntegrationTest extends IntegrationTestSupport {
                 .extracting(file -> file.getPath())
                 .containsExactly("src/New.java");
         assertThat(commitRepository.findAllByPullRequestId(firstId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 내용으로 다시 수집하면 내용 버전과 커밋·파일 행이 그대로다")
+    void keepsContentVersionAndRowsWhenContentIsSame() {
+        List<PullRequestWriter.CollectedFileData> files = List.of(
+                file("src/B.java", 1), file("src/A.java", 2));
+        List<PullRequestWriter.CollectedCommitData> commits = List.of(
+                commit("sha-b", "두 번째"), commit("sha-a", "첫 번째"));
+
+        Long id = writer.save(repositoryId, content("제목", "본문", files, commits));
+        long version = contentVersion();
+        List<Long> fileIds = fileIds(id);
+        List<Long> commitIds = commitIds(id);
+
+        writer.save(repositoryId, content("제목", "본문", files, commits));
+
+        assertThat(contentVersion()).isEqualTo(version);
+        assertThat(fileIds(id)).isEqualTo(fileIds);
+        assertThat(commitIds(id)).isEqualTo(commitIds);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changedContents")
+    @DisplayName("PR 내용이 바뀌면 내용 버전이 오르고 저장된 값도 바뀐다")
+    void increasesContentVersionWhenContentChanges(
+            String name, PullRequestWriter.CollectedPullRequestData changed) {
+        writer.save(repositoryId, content("제목", "본문",
+                List.of(file("src/App.java", 1), file("src/Main.java", 1)),
+                List.of(commit("sha", "커밋"), commit("sha2", "커밋 2"))));
+        long before = contentVersion();
+
+        Long id = writer.save(repositoryId, changed);
+
+        long after = contentVersion();
+        assertThat(after).isGreaterThan(before);
+        assertThat(fileRepository.findAllByPullRequestId(id, BY_ID))
+                .extracting(PullRequestFile::getPath, PullRequestFile::getChangeStatus,
+                        PullRequestFile::getAdditions, PullRequestFile::getDeletions)
+                .containsExactlyElementsOf(changed.files().stream()
+                        .map(file -> tuple(file.path(), file.changeStatus(), file.additions(), file.deletions()))
+                        .toList());
+        assertThat(commitRepository.findAllByPullRequestId(id, BY_ID))
+                .extracting(PullRequestCommit::getMessage)
+                .containsExactlyElementsOf(changed.commits().stream()
+                        .map(PullRequestWriter.CollectedCommitData::message).toList());
+
+        writer.save(repositoryId, changed);
+        assertThat(contentVersion()).isEqualTo(after);
+    }
+
+    @Test
+    @DisplayName("같은 PR을 동시에 저장해도 버전 증가가 유실되지 않는다")
+    void doesNotLoseContentVersionOnConcurrentSave() throws Exception {
+        writer.save(repositoryId, content("제목", "본문", List.of(), List.of()));
+        long before = contentVersion();
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<Long> second = transaction.execute(status -> {
+                pullRequestRepository.findByRepositoryIdAndNumberForUpdate(repositoryId, 1)
+                        .orElseThrow().increaseContentVersion();
+                Future<Long> waiting = executor.submit(() -> writer.save(repositoryId,
+                        content("새 제목", "본문", List.of(), List.of())));
+                awaitLockWait();
+                return waiting;
+            });
+            second.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(contentVersion()).isEqualTo(before + 2);
+    }
+
+    private void awaitLockWait() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Long.class) == 0) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    private static Stream<Arguments> changedContents() {
+        var file = file("src/App.java", 1);
+        var file2 = file("src/Main.java", 1);
+        var commit = commit("sha", "커밋");
+        var commit2 = commit("sha2", "커밋 2");
+        var files = List.of(file, file2);
+        var commits = List.of(commit, commit2);
+        return Stream.of(
+                Arguments.of("제목", content("새 제목", "본문", files, commits)),
+                Arguments.of("본문", content("제목", "새 본문", files, commits)),
+                Arguments.of("본문 삭제", content("제목", null, files, commits)),
+                Arguments.of("커밋 메시지", content("제목", "본문", files, List.of(commit("sha", "새 커밋"), commit2))),
+                Arguments.of("커밋 추가", content("제목", "본문", files,
+                        List.of(commit, commit2, commit("sha3", "추가")))),
+                Arguments.of("커밋 삭제", content("제목", "본문", files, List.of(commit))),
+                Arguments.of("커밋 순서", content("제목", "본문", files, List.of(commit2, commit))),
+                Arguments.of("파일 경로", content("제목", "본문", List.of(file("src/New.java", 1), file2), commits)),
+                Arguments.of("파일 추가 줄 수", content("제목", "본문", List.of(file("src/App.java", 9), file2), commits)),
+                Arguments.of("파일 삭제 줄 수", content("제목", "본문", List.of(
+                        new PullRequestWriter.CollectedFileData("src/App.java", null, ChangeStatus.MODIFIED,
+                                1, 5, 6, false), file2), commits)),
+                Arguments.of("파일 변경 유형", content("제목", "본문", List.of(
+                        new PullRequestWriter.CollectedFileData("src/App.java", null, ChangeStatus.ADDED,
+                                1, 0, 1, false), file2), commits)),
+                Arguments.of("파일 삭제", content("제목", "본문", List.of(file), commits)),
+                Arguments.of("파일 순서", content("제목", "본문", List.of(file2, file), commits)));
+    }
+
+    private List<Long> fileIds(Long pullRequestId) {
+        return fileRepository.findAllByPullRequestId(pullRequestId, BY_ID).stream()
+                .map(PullRequestFile::getId).toList();
+    }
+
+    private List<Long> commitIds(Long pullRequestId) {
+        return commitRepository.findAllByPullRequestId(pullRequestId, BY_ID).stream()
+                .map(PullRequestCommit::getId).toList();
+    }
+
+    private long contentVersion() {
+        return pullRequestRepository.findByRepositoryIdAndNumber(repositoryId, 1)
+                .orElseThrow().getContentVersion();
+    }
+
+    private static PullRequestWriter.CollectedPullRequestData content(
+            String title, String body, List<PullRequestWriter.CollectedFileData> files,
+            List<PullRequestWriter.CollectedCommitData> commits) {
+        return new PullRequestWriter.CollectedPullRequestData(
+                1001L, 1, title, body, "main", "feature", "base", "head", "merge",
+                OffsetDateTime.parse("2026-01-01T00:00Z"),
+                OffsetDateTime.parse("2025-12-01T00:00Z"), 1, 10, 3,
+                "https://github.com/wb/app/pull/1", 77L, "octocat", "https://avatar",
+                List.of(), files, commits);
+    }
+
+    private static PullRequestWriter.CollectedFileData file(String path, int additions) {
+        return new PullRequestWriter.CollectedFileData(path, null, ChangeStatus.MODIFIED,
+                additions, 0, additions, false);
+    }
+
+    private static PullRequestWriter.CollectedCommitData commit(String sha, String message) {
+        return new PullRequestWriter.CollectedCommitData(sha, message, "octocat", 77L,
+                OffsetDateTime.parse("2025-12-15T00:00Z"));
     }
 
     private static PullRequestWriter.CollectedPullRequestData data(

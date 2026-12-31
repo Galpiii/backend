@@ -54,3 +54,6 @@ logs/
 *.jks
 *.key
 secrets/
+
+### Claude Code ###
+CLAUDE.md

@@ -11,6 +11,4 @@ public interface PullRequestCommitRepository extends JpaRepository<PullRequestCo
     List<PullRequestCommit> findAllByPullRequestId(Long pullRequestId);
 
     List<PullRequestCommit> findAllByPullRequestId(Long pullRequestId, Pageable pageable);
-
-    void deleteAllByPullRequestId(Long pullRequestId);
 }
